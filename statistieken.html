@@ -1,8 +1,499 @@
-<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kerstkot statistieken v1.1</title><style>body{font:16px system-ui;background:#f4f6f3;color:#193b30;margin:auto;padding:20px;max-width:900px}section{background:white;padding:18px;border-radius:12px;margin:15px 0}input,button{font:inherit;padding:10px;margin:5px;border:1px solid #aaa;border-radius:6px}button{background:#193b30;color:white;cursor:pointer}label{display:inline-block} .line{display:grid;grid-template-columns: minmax(100px,1fr) 2fr 65px;gap:8px;align-items:center;margin:8px 0}.bar{background:#287b62;height:14px;border-radius:4px}small{color:#555}</style><h1>🎄 Kerstkot statistieken v1.1</h1><section><label>Wachtwoord <input id="pw" type="password" autocomplete="current-password"></label><br><label>Van <input id="from" type="date"></label><label>Tot <input id="to" type="date"></label><button id="load">Tonen</button><button id="csv" disabled>CSV export</button><p id="status" role="status"></p></section><main id="out"></main><script>
-const API='https://kerstkot-statistieken.davidsoubry.workers.dev';const $=id=>document.getElementById(id);let rows=[];const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Brussels'}).format(new Date());$('from').value=$('to').value=today;
-const names=new Intl.DisplayNames(['nl'],{type:'region'}),langs=new Intl.DisplayNames(['nl'],{type:'language'});function label(k,type){if(k===null||k==='XX'||k==='und')return 'Onbekend';try{return (type==='lang'?langs:names).of(k)}catch{return k}}
-function group(key){const m=new Map();for(const r of rows)m.set(r[key],(m.get(r[key])||0)+r.n);return [...m]}
-function chart(title,items,format=x=>x,sort=true){const s=document.createElement('section');const h=document.createElement('h2');h.textContent=title;s.append(h);if(sort)items.sort((a,b)=>b[1]-a[1]);const max=Math.max(1,...items.map(x=>x[1]));for(const [k,n] of items){const d=document.createElement('div');d.className='line';const a=document.createElement('span');a.textContent=format(k);const b=document.createElement('div');const bar=document.createElement('div');bar.className='bar';bar.style.width=100*n/max+'%';b.append(bar);const c=document.createElement('span');c.textContent=n;d.append(a,b,c);s.append(d)}$('out').append(s)}
-$('load').onclick=async()=>{$('out').replaceChildren();$('csv').disabled=true;rows=[];$('status').textContent='Laden…';try{const r=await fetch(API+'/stats?'+new URLSearchParams({from:$('from').value,to:$('to').value}),{headers:{Authorization:'Bearer '+$('pw').value}});if(!r.ok)throw Error('HTTP '+r.status);rows=await r.json();$('status').textContent=rows.reduce((s,r)=>s+r.n,0)+' menuweergaven (geen unieke personen)';chart('Per dag',group('day').sort(),x=>x,false);const hours=new Map(group('hour'));chart('Per uur – Belgische tijd',Array.from({length:24},(_,i)=>[i,hours.get(i)||0]),x=>x+'u',false);chart('Browserregio – indicatie, geen nationaliteit',group('region'),x=>label(x,'region'));chart('Gekozen menutaal (laatste keuze; standaard Nederlands)',group('menu_lang'),x=>x===null?'Historisch – niet gemeten':label(x,'lang'));chart('Browsertaal',group('lang'),x=>label(x,'lang'));chart('Land internetverbinding',group('country'),x=>label(x,'region'));$('csv').disabled=false}catch(e){$('status').textContent='Ophalen mislukt: '+e.message}};
-$('csv').onclick=()=>{const blob=new Blob(['\ufeffdag;uur;browsertaal;browserregio;ip-land;weergaven;menutaal\n'+rows.map(r=>[r.day,r.hour,r.lang,r.region,r.country,r.n,r.menu_lang??'niet gemeten'].join(';')).join('\n')],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='kerstkot-statistieken.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
-</script></html>
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kerstkot · Menukaart-statistieken v2.0</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0b1813;--surface-1:#13241d;--surface-2:#1a3027;--line:#264237;
+  --text-primary:#eef3ef;--text-secondary:#9fb5aa;--text-muted:#6f8a7e;
+  --gold:#e9c46a;--gold-soft:rgba(233,196,106,.14);
+  --series-1:#338ced;--series-2:#e76624;--series-3:#00a888;
+  --good:#3fb950;--bad:#f0706a;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text-primary);
+  background:radial-gradient(1200px 500px at 80% -10%,rgba(233,196,106,.10),transparent 60%),
+             radial-gradient(900px 500px at -10% 10%,rgba(51,140,237,.10),transparent 60%),var(--bg);min-height:100vh}
+.wrap{max-width:1180px;margin:auto;padding:24px 18px 60px}
+/* sneeuw */
+#snow{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.5}
+.wrap>*{position:relative;z-index:1}
+
+header.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.logo{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:28px;
+  background:linear-gradient(135deg,#1f4a37,#0f2a1f);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.35)}
+h1{margin:0;font-size:24px;letter-spacing:-.01em}
+h1 span{color:var(--gold)}
+.sub{color:var(--text-secondary);font-size:13px}
+.live{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--text-muted)}
+.dot.on{background:var(--good);box-shadow:0 0 0 0 rgba(63,185,80,.6);animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(63,185,80,0)}100%{box-shadow:0 0 0 0 rgba(63,185,80,0)}}
+
+.card{background:linear-gradient(180deg,var(--surface-1),#112019);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;
+  box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.card h2{margin:0 0 4px;font-size:16px;font-weight:650}
+.card .hint{color:var(--text-secondary);font-size:12.5px;margin:0 0 14px}
+
+/* bediening */
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)}
+input,button,select{font:inherit;color:var(--text-primary);background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+input:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.8)}
+button{cursor:pointer;transition:transform .08s,background .15s}
+button:active{transform:translateY(1px)}
+button.primary{background:linear-gradient(180deg,#f0d07f,#d9a93f);color:#2a1d00;border:0;font-weight:650;padding:10px 18px}
+button.ghost{background:transparent}
+button:disabled{opacity:.45;cursor:not-allowed}
+.presets{display:flex;gap:6px;flex-wrap:wrap}
+.presets button{padding:7px 11px;font-size:13px;border-radius:999px}
+.presets button.active{background:var(--gold-soft);border-color:var(--gold);color:var(--gold)}
+.check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);padding-bottom:8px}
+.check input{width:16px;height:16px;padding:0}
+#status{margin:10px 0 0;font-size:13px;color:var(--text-secondary);min-height:1.2em}
+#status.err{color:var(--bad)}
+
+/* grid */
+.grid{display:grid;gap:16px;margin-top:16px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.two{grid-template-columns:1fr 1fr}
+@media (max-width:820px){.two{grid-template-columns:1fr}}
+
+.kpi{padding:16px 18px}
+.kpi .lbl{font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.06em}
+.kpi .val{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.kpi .foot{font-size:12.5px;color:var(--text-secondary)}
+.delta{font-weight:650}.delta.up{color:var(--good)}.delta.down{color:var(--bad)}
+.kpi.hero{background:linear-gradient(135deg,#21503c,#13241d 70%);border-color:#2f6650}
+.kpi.hero .val{font-size:38px;color:var(--gold)}
+
+/* inzichten */
+.insights{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.ins{display:flex;gap:12px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.ins .ic{font-size:22px;line-height:1}
+.ins b{display:block;margin-bottom:2px}
+.ins p{margin:0;color:var(--text-secondary);font-size:13.5px}
+.ins.kans{border-left:3px solid var(--gold)}
+.ins.let{border-left:3px solid var(--series-2)}
+.ins.trend{border-left:3px solid var(--series-1)}
+.ins.info{border-left:3px solid var(--series-3)}
+
+/* kolomgrafiek */
+.cols{display:flex;align-items:flex-end;gap:2px;height:190px;padding-top:10px;position:relative;border-bottom:1px solid var(--line)}
+.col{flex:1;height:100%;display:flex;align-items:flex-end;cursor:default;position:relative}
+.col .b{width:100%;background:var(--series-1);border-radius:4px 4px 0 0;min-height:2px;transition:filter .12s}
+.col .b.we{background:var(--series-1);background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.22) 0 2px,transparent 2px 6px)}
+.col:hover .b{filter:brightness(1.25)}
+.col.peak .b{box-shadow:0 0 0 2px var(--gold)}
+.avgline{position:absolute;left:0;right:0;border-top:1px dashed var(--gold);pointer-events:none}
+.avgline span{position:absolute;right:0;top:-18px;font-size:11px;color:var(--gold);background:var(--surface-1);padding:0 4px}
+.xlab{display:flex;gap:2px;margin-top:6px;font-size:11px;color:var(--text-muted)}
+.xlab span{flex:1;text-align:center;white-space:nowrap;overflow:hidden}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+
+/* heatmap */
+.heat{display:grid;grid-template-columns:34px repeat(24,1fr);gap:2px;font-size:10.5px;color:var(--text-muted)}
+.heat .c{aspect-ratio:1/1;border-radius:3px;min-height:14px}
+.heat .rl{display:flex;align-items:center}
+.heat .hl{text-align:center}
+.scale{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-muted);margin-top:10px}
+.scale .g{height:8px;width:140px;border-radius:4px}
+
+/* horizontale balken */
+.rows{display:flex;flex-direction:column;gap:7px}
+.row{display:grid;grid-template-columns:minmax(110px,170px) 1fr 92px;gap:10px;align-items:center;font-size:13.5px}
+.row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .tr{background:var(--surface-2);border-radius:4px;height:12px;overflow:hidden}
+.row .fill{height:100%;background:var(--series-1);border-radius:0 4px 4px 0}
+.row .num{text-align:right;font-variant-numeric:tabular-nums}
+.row .num small{color:var(--text-muted);margin-left:4px}
+.more{margin-top:8px;font-size:12.5px;color:var(--text-secondary);background:none;border:0;padding:4px 0;text-decoration:underline}
+
+/* gestapelde balk taalkloof */
+.stack{display:flex;height:14px;border-radius:4px;overflow:hidden;gap:2px;background:var(--surface-1)}
+.stack div{height:100%}
+.s1{background:var(--series-1)}.s2{background:var(--series-2)}.s3{background:var(--series-3)}
+
+/* donut */
+.donutwrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.donut{width:170px;height:170px;flex:none}
+.donut text{fill:var(--text-primary)}
+
+/* tooltip */
+#tip{position:fixed;pointer-events:none;z-index:50;background:#06110d;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;transition:opacity .1s;max-width:260px}
+#tip b{display:block}
+.empty{color:var(--text-muted);font-size:13px;padding:20px 0;text-align:center}
+footer{margin-top:28px;color:var(--text-muted);font-size:12px;text-align:center}
+.skeleton{height:120px;border-radius:12px;background:linear-gradient(90deg,var(--surface-1),var(--surface-2),var(--surface-1));background-size:200% 100%;animation:sh 1.2s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@media print{#snow,.controls,.live{display:none}body{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+<canvas id="snow" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header class="top">
+    <div class="logo" aria-hidden="true">🎄</div>
+    <div>
+      <h1>Kerstkot <span>menukaart-radar</span></h1>
+      <div class="sub">Wordt de online menukaart bekeken — en in welke taal?</div>
+    </div>
+    <div class="live"><span class="dot" id="liveDot"></span><label class="check" style="padding:0"><input type="checkbox" id="auto"> Live (elke minuut)</label></div>
+  </header>
+
+  <section class="card">
+    <div class="controls">
+      <label class="field">Wachtwoord <input id="pw" type="password" autocomplete="current-password" size="14"></label>
+      <div class="field">Periode
+        <div class="presets" id="presets">
+          <button data-p="today" class="active">Vandaag</button>
+          <button data-p="yesterday">Gisteren</button>
+          <button data-p="7">7 dagen</button>
+          <button data-p="30">30 dagen</button>
+          <button data-p="season">Hele seizoen</button>
+        </div>
+      </div>
+      <label class="field">Van <input id="from" type="date"></label>
+      <label class="field">Tot <input id="to" type="date"></label>
+      <button id="load" class="primary">Tonen</button>
+      <button id="csv" class="ghost" disabled>⬇ CSV</button>
+      <label class="check"><input type="checkbox" id="remember"> Wachtwoord onthouden (deze sessie)</label>
+    </div>
+    <p id="status" role="status"></p>
+  </section>
+
+  <main id="out"></main>
+  <footer>Kerstkot statistieken v2.0 · tellingen zijn menuweergaven, geen unieke personen · tijden in Belgische tijd</footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+'use strict';
+const API='https://kerstkot-statistieken.davidsoubry.workers.dev';
+// Startdatum van het seizoen voor de knop "Hele seizoen" – pas aan indien nodig
+const SEASON_START='2026-11-20';
+
+const $=id=>document.getElementById(id);
+const TZ='Europe/Brussels';
+const fmtISO=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:TZ}).format(d);
+const today=()=>fmtISO(new Date());
+const addDays=(iso,n)=>{const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const daysBetween=(a,b)=>Math.round((new Date(b+'T12:00:00Z')-new Date(a+'T12:00:00Z'))/864e5)+1;
+const nf=new Intl.NumberFormat('nl-BE');
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+const WD=['zo','ma','di','wo','do','vr','za'];
+const WDL=['zondag','maandag','dinsdag','woensdag','donderdag','vrijdag','zaterdag'];
+const wday=iso=>new Date(iso+'T12:00:00Z').getUTCDay();
+const dayShort=iso=>{const d=new Date(iso+'T12:00:00Z');return WD[d.getUTCDay()]+' '+d.getUTCDate()+'/'+(d.getUTCMonth()+1)};
+
+const regionNames=new Intl.DisplayNames(['nl'],{type:'region'}),langNames=new Intl.DisplayNames(['nl'],{type:'language'});
+const base=l=>l?String(l).toLowerCase().split(/[-_]/)[0]:null;
+function label(k,type){
+  if(k===null||k===undefined||k===''||k==='XX'||k==='und')return 'Onbekend';
+  try{const s=(type==='lang'?langNames:regionNames).of(k);return s.charAt(0).toUpperCase()+s.slice(1)}catch{return k}
+}
+function flag(cc){
+  if(!cc||!/^[A-Za-z]{2}$/.test(cc)||cc.toUpperCase()==='XX')return '🌐';
+  return String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0)));
+}
+// taal → typische vlag (voor de taalgrafieken)
+const LANGFLAG={nl:'NL',en:'GB',de:'DE',fr:'FR',es:'ES',it:'IT',pt:'PT',pl:'PL',ja:'JP',zh:'CN',ko:'KR',ru:'RU',uk:'UA',sv:'SE',da:'DK',no:'NO',nb:'NO',fi:'FI',cs:'CZ',hu:'HU',ro:'RO',tr:'TR',ar:'SA',he:'IL',el:'GR',hi:'IN',th:'TH',vi:'VN',id:'ID',sk:'SK',sl:'SI',hr:'HR',bg:'BG',lt:'LT',lv:'LV',et:'EE'};
+const langFlag=l=>{const b=base(l);return b&&LANGFLAG[b]?flag(LANGFLAG[b]):'🗣️'};
+
+// kleine DOM-helper (altijd textContent → geen HTML-injectie)
+function h(tag,attrs={},...kids){
+  const e=document.createElement(tag);
+  for(const[k,v]of Object.entries(attrs)){
+    if(k==='class')e.className=v;else if(k==='style')e.style.cssText=v;else if(k.startsWith('on'))e[k]=v;else if(k==='text')e.textContent=v;else e.setAttribute(k,v);
+  }
+  for(const c of kids.flat()){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}
+  return e;
+}
+
+/* ---------- tooltip ---------- */
+const tip=$('tip');
+function bindTip(el,fn){
+  el.addEventListener('mousemove',ev=>{tip.replaceChildren(...fn());tip.style.opacity=1;
+    const r=tip.getBoundingClientRect();let x=ev.clientX+14,y=ev.clientY+14;
+    if(x+r.width>innerWidth-8)x=ev.clientX-r.width-14;if(y+r.height>innerHeight-8)y=ev.clientY-r.height-14;
+    tip.style.left=x+'px';tip.style.top=y+'px'});
+  el.addEventListener('mouseleave',()=>tip.style.opacity=0);
+}
+
+/* ---------- aggregatie ---------- */
+let rows=[],prevRows=null,range={from:'',to:''};
+const sum=a=>a.reduce((s,r)=>s+r.n,0);
+function group(data,keyFn){const m=new Map();for(const r of data){const k=keyFn(r);m.set(k,(m.get(k)||0)+r.n)}return m}
+const sorted=m=>[...m].sort((a,b)=>b[1]-a[1]);
+
+/* ---------- presets ---------- */
+function setPreset(p){
+  const t=today();let f=t,to=t;
+  if(p==='yesterday'){f=to=addDays(t,-1)}
+  else if(p==='7'){f=addDays(t,-6)}
+  else if(p==='30'){f=addDays(t,-29)}
+  else if(p==='season'){f=SEASON_START<t?SEASON_START:t}
+  $('from').value=f;$('to').value=to;
+  for(const b of $('presets').children)b.classList.toggle('active',b.dataset.p===p);
+}
+$('presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPreset(b.dataset.p);load()};
+for(const id of['from','to'])$(id).onchange=()=>{for(const b of $('presets').children)b.classList.remove('active')};
+setPreset('today');
+
+try{const s=sessionStorage.getItem('kk_pw');if(s){$('pw').value=s;$('remember').checked=true}}catch{}
+$('remember').onchange=()=>{try{if(!$('remember').checked)sessionStorage.removeItem('kk_pw')}catch{}};
+$('pw').addEventListener('keydown',e=>{if(e.key==='Enter')load()});
+
+/* ---------- ophalen ---------- */
+async function fetchStats(from,to){
+  const r=await fetch(API+'/stats?'+new URLSearchParams({from,to}),{headers:{Authorization:'Bearer '+$('pw').value}});
+  if(r.status===401||r.status===403)throw Error('wachtwoord onjuist');
+  if(!r.ok)throw Error('HTTP '+r.status);
+  return r.json();
+}
+let busy=false;
+async function load(silent=false){
+  if(busy)return;busy=true;
+  const from=$('from').value,to=$('to').value;
+  if(!from||!to||from>to){status('Kies een geldige periode.',true);busy=false;return}
+  if(!silent){$('out').replaceChildren(h('div',{class:'grid kpis'},...Array.from({length:4},()=>h('div',{class:'skeleton'}))));$('csv').disabled=true;status('Laden…')}
+  try{
+    const len=daysBetween(from,to);
+    const pFrom=addDays(from,-len),pTo=addDays(from,-1);
+    const[cur,prev]=await Promise.all([fetchStats(from,to),fetchStats(pFrom,pTo).catch(()=>null)]);
+    rows=cur;prevRows=prev;range={from,to,len,pFrom,pTo};
+    try{if($('remember').checked)sessionStorage.setItem('kk_pw',$('pw').value)}catch{}
+    render();
+    $('csv').disabled=!rows.length;
+    status('Bijgewerkt om '+new Date().toLocaleTimeString('nl-BE',{hour:'2-digit',minute:'2-digit',timeZone:TZ}));
+  }catch(e){status('Ophalen mislukt: '+e.message,true);if(!silent)$('out').replaceChildren()}
+  finally{busy=false}
+}
+function status(t,err=false){$('status').textContent=t;$('status').classList.toggle('err',err)}
+$('load').onclick=()=>load();
+
+let timer=null;
+$('auto').onchange=()=>{clearInterval(timer);$('liveDot').classList.toggle('on',$('auto').checked);
+  if($('auto').checked){setPreset('today');load();timer=setInterval(()=>load(true),60000)}};
+
+/* ---------- render ---------- */
+function render(){
+  const out=$('out');out.replaceChildren();
+  const total=sum(rows);
+  if(!total){out.append(h('section',{class:'card grid'},h('div',{class:'empty',text:'Geen menuweergaven in deze periode. 🎅 Rustig op de markt?'})));return}
+  const A=analyse(rows);
+  out.append(kpiRow(A));
+  out.append(h('section',{class:'card grid'},h('h2',{text:'💡 Commerciële inzichten'}),h('p',{class:'hint',text:'Automatisch afgeleid uit de cijfers van deze periode.'}),h('div',{class:'insights'},insights(A))));
+  out.append(h('div',{class:'grid'},dayChart(A)));
+  out.append(h('div',{class:'grid two'},hourChart(A),heatmap(A)));
+  out.append(h('div',{class:'grid two'},menuLangCard(A),gapCard(A)));
+  out.append(h('div',{class:'grid two'},
+    listCard('🗣️ Browsertaal','Taal van de telefoon van de bezoeker — de beste indicatie van wie er komt.',sorted(group(rows,r=>base(r.lang)??'und')),k=>langFlag(k)+' '+label(k,'lang'),total),
+    listCard('📍 Land internetverbinding','Waar de verbinding vandaan komt (roaming toont vaak het thuisland).',sorted(group(rows,r=>r.country??'XX')),k=>flag(k)+' '+label(k,'region'),total)));
+  out.append(h('div',{class:'grid'},listCard('🧭 Browserregio','Regio-instelling van de telefoon — indicatie, geen nationaliteit.',sorted(group(rows,r=>r.region??'XX')),k=>flag(k)+' '+label(k,'region'),total)));
+}
+
+function analyse(data){
+  const total=sum(data);
+  const byDay=group(data,r=>r.day);
+  const days=[];for(let d=range.from;d<=range.to;d=addDays(d,1))days.push([d,byDay.get(d)||0]);
+  const byHour=group(data,r=>+r.hour);
+  const hours=Array.from({length:24},(_,i)=>[i,byHour.get(i)||0]);
+  const heat=new Map();for(const r of data){const k=wday(r.day)+'|'+r.hour;heat.set(k,(heat.get(k)||0)+r.n)}
+  const measured=data.filter(r=>r.menu_lang!=null);
+  const mTotal=sum(measured);
+  const menuLang=sorted(group(measured,r=>base(r.menu_lang)));
+  const foreign=data.filter(r=>base(r.lang)&&base(r.lang)!=='nl'&&base(r.lang)!=='und');
+  const fTotal=sum(foreign);
+  // taalkloof: per browsertaal → eigen taal / bleef NL / andere
+  const gap=new Map();
+  for(const r of measured){const b=base(r.lang);if(!b||b==='und')continue;
+    const g=gap.get(b)||{own:0,nl:0,other:0,n:0};const m=base(r.menu_lang);
+    if(m===b)g.own+=r.n;else if(m==='nl')g.nl+=r.n;else g.other+=r.n;g.n+=r.n;gap.set(b,g)}
+  const offered=new Set(menuLang.map(x=>x[0]));
+  const peakDay=days.reduce((a,b)=>b[1]>a[1]?b:a,days[0]);
+  const peakHour=hours.reduce((a,b)=>b[1]>a[1]?b:a,hours[0]);
+  const activeDays=days.filter(d=>d[1]>0);
+  const we=activeDays.filter(d=>[0,6].includes(wday(d[0]))),wk=activeDays.filter(d=>![0,6].includes(wday(d[0])));
+  const avg=a=>a.length?a.reduce((s,d)=>s+d[1],0)/a.length:0;
+  return{total,days,hours,heat,menuLang,mTotal,foreign,fTotal,gap,offered,peakDay,peakHour,
+    avgDay:total/days.length,weAvg:avg(we),wkAvg:avg(wk),weN:we.length,wkN:wk.length,
+    prevTotal:prevRows?sum(prevRows):null};
+}
+
+function delta(cur,prev){
+  if(prev==null)return null;
+  if(!prev)return cur?h('span',{class:'delta up',text:'nieuw'}):null;
+  const d=Math.round(100*(cur-prev)/prev);
+  return h('span',{class:'delta '+(d>=0?'up':'down'),text:(d>=0?'▲ +':'▼ ')+d+'%'});
+}
+function kpi(lbl,val,foot,cls=''){return h('div',{class:'card kpi '+cls},h('div',{class:'lbl',text:lbl}),h('div',{class:'val',text:val}),h('div',{class:'foot'},foot))}
+function kpiRow(A){
+  const nonNl=A.menuLang.filter(([k])=>k!=='nl').reduce((s,x)=>s+x[1],0);
+  const ph=A.peakHour[0];
+  return h('div',{class:'grid kpis'},
+    kpi('Menuweergaven',nf.format(A.total),[delta(A.total,A.prevTotal),A.prevTotal!=null?' t.o.v. vorige '+A.days.length+' d':''],'hero'),
+    kpi('Gemiddeld per dag',nf.format(Math.round(A.avgDay)),A.days.length+' dag'+(A.days.length>1?'en':'')+' in periode'),
+    kpi('Drukste dag',A.days.length>1?dayShort(A.peakDay[0]):'—',A.days.length>1?nf.format(A.peakDay[1])+' weergaven':'kies meerdere dagen'),
+    kpi('Piekuur',ph+'u',ph+'u–'+(ph+1)+'u · '+nf.format(A.peakHour[1])+' weergaven'),
+    kpi('Buitenlandse telefoon',pct(A.fTotal,A.total)+'%','browsertaal ≠ Nederlands'),
+    kpi('Menu in andere taal',A.mTotal?pct(nonNl,A.mTotal)+'%':'—',A.mTotal?'koos bewust een vertaling':'nog niet gemeten'));
+}
+
+/* ---------- commerciële inzichten ---------- */
+function insights(A){
+  const L=[];const add=(cls,ic,t,p)=>L.push(h('div',{class:'ins '+cls},h('div',{class:'ic',text:ic}),h('div',{},h('b',{text:t}),h('p',{text:p}))));
+  // trend
+  if(A.prevTotal!=null&&A.prevTotal>0){const d=Math.round(100*(A.total-A.prevTotal)/A.prevTotal);
+    add('trend',d>=0?'📈':'📉',(d>=0?'+':'')+d+'% t.o.v. vorige periode',
+      d>=10?'Het menu wordt steeds vaker gescand. Wat werkte er (ander plekje QR, drukker weer, event)? Herhaal het.':
+      d<=-10?'Minder scans dan vorige periode. Check of de QR-codes nog zichtbaar, heel en goed verlicht zijn ’s avonds.':
+      'Stabiel bezoek. Een extra QR-code op de toog of bij de wachtrij kan het aantal scans verhogen.')}
+  // taalkloof
+  let fMeasured=0,fStayNl=0;for(const[b,g]of A.gap)if(b!=='nl'){fMeasured+=g.n;fStayNl+=g.nl}
+  const stay=pct(fStayNl,fMeasured);
+  if(fMeasured>=5&&stay>=25)add('let','🌍',stay+'% van de buitenlanders blijft in het Nederlands',
+    'Ze vinden de taalkeuze waarschijnlijk niet. Toon automatisch de taal van de telefoon, of maak de vlaggetjes groter en bovenaan.');
+  else if(fMeasured>=5)add('info','✅','Taalkeuze werkt goed',`Slechts ${stay}% van de buitenlandse bezoekers blijft in het Nederlands hangen.`);
+  // ontbrekende vertaling
+  const totalLang=sorted(group(rows,r=>base(r.lang)??'und')).filter(([k])=>k!=='und'&&k!=='nl');
+  const missing=totalLang.filter(([k,n])=>A.mTotal&&!A.offered.has(k)&&n/A.total>=.04).slice(0,2);
+  for(const[k,n]of missing)add('kans','🈯',`Menu vertalen naar het ${label(k,'lang')}?`,
+    `${pct(n,A.total)}% van de weergaven komt van een ${label(k,'lang').toLowerCase()}talige telefoon, maar niemand koos die taal — die bestaat wellicht nog niet.`);
+  // top buitenlandse taal
+  if(totalLang.length){const[k,n]=totalLang[0];
+    add('kans',langFlag(k),`Topdoelgroep: ${label(k,'lang')}talig (${pct(n,A.total)}%)`,
+      `Zet “Menu · ${k==='en'?'scan here':k==='de'?'hier scannen':k==='fr'?'scannez ici':'scan'}” op de QR-borden, en zorg dat er iemand achter de toog ${label(k,'lang')} spreekt tijdens de piek.`)}
+  // piekuur & daluur
+  const max=A.peakHour[1];const open=A.hours.filter(([,n])=>n>=max*.15);
+  if(open.length>=3){const quiet=open.reduce((a,b)=>b[1]<a[1]?b:a,open[0]);
+    add('kans','⏰',`Piek om ${A.peakHour[0]}u, dal om ${quiet[0]}u`,
+      `Plan extra handen rond ${A.peakHour[0]}u. Het rustige uur (${quiet[0]}u–${quiet[0]+1}u) is ideaal voor een happy hour of “glühwein + wafel”-combi.`)}
+  // weekend vs week
+  if(A.weN&&A.wkN){const r=A.wkAvg?A.weAvg/A.wkAvg:0;
+    add('trend','📅',`Weekenddag = ${r.toFixed(1).replace('.',',')}× weekdag`,
+      r>=1.5?'Het weekend is duidelijk de motor: zet daar je specials en extra voorraad op, en lok weekdagen met een doordeweekse actie.':
+      r<=.8?'Opvallend: weekdagen doen het beter dan het weekend. Groepen/bedrijfsuitjes? Speel daarop in met een groepsformule.':
+      'Week en weekend lopen gelijk; een vaste dagactie (bv. “donderdag dubbel stempelkaart”) kan een rustige dag optillen.')}
+  // land
+  const countries=sorted(group(rows,r=>r.country)).filter(([k])=>k&&k!=='BE'&&k!=='XX');
+  if(countries.length){const[c,n]=countries[0];
+    add('info',flag(c),`Meeste buitenlandse verbindingen: ${label(c,'region')}`,
+      `${pct(n,A.total)}% van de scans. Vraag deze bezoekers om een Google-review in hun taal — dat trekt landgenoten aan.`)}
+  // altijd: meten = weten
+  add('info','🧾','Koppel scans aan de kassa',
+    'Leg de weergaven per dag naast je omzet: hoeveel euro per scan? Zo zie je of het menu echt verkoopt, en welke dagen de QR-codes extra aandacht verdienen.');
+  return L;
+}
+
+/* ---------- grafieken ---------- */
+function dayChart(A){
+  const max=Math.max(1,...A.days.map(d=>d[1]));
+  const many=A.days.length>21;
+  const cols=h('div',{class:'cols'});
+  for(const[d,n]of A.days){
+    const isWe=[0,6].includes(wday(d));
+    const c=h('div',{class:'col'+(n===A.peakDay[1]&&n>0&&A.days.length>1?' peak':'')},h('div',{class:'b'+(isWe?' we':''),style:`height:${100*n/max}%`}));
+    bindTip(c,()=>[h('b',{text:WDL[wday(d)]+' '+new Date(d+'T12:00:00Z').toLocaleDateString('nl-BE',{day:'numeric',month:'long',timeZone:'UTC'})}),nf.format(n)+' weergaven',h('br'),n&&A.avgDay?(Math.round(100*n/A.avgDay)-100>=0?'+':'')+(Math.round(100*n/A.avgDay)-100)+'% t.o.v. gemiddelde':'']);
+    cols.append(c);
+  }
+  if(A.days.length>1){cols.append(h('div',{class:'avgline',style:`bottom:${100*A.avgDay/max}%`},h('span',{text:'gem. '+Math.round(A.avgDay)})))}
+  const step=many?Math.ceil(A.days.length/12):1;
+  const xl=h('div',{class:'xlab'},A.days.map(([d],i)=>h('span',{text:i%step===0?(A.days.length>10?String(new Date(d+'T12:00:00Z').getUTCDate()):dayShort(d)):''})));
+  return h('section',{class:'card'},h('h2',{text:'📆 Menuweergaven per dag'}),h('p',{class:'hint',text:'Gestreepte kolommen = weekend · goud omrand = drukste dag · stippellijn = gemiddelde.'}),cols,xl,
+    h('div',{class:'legend'},h('span',{},h('i',{style:'background:var(--series-1)'}),'weekdag'),h('span',{},h('i',{style:'background:var(--series-1);background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.3) 0 2px,transparent 2px 5px)'}),'weekend')));
+}
+function hourChart(A){
+  const first=A.hours.findIndex(x=>x[1]>0),last=23-[...A.hours].reverse().findIndex(x=>x[1]>0);
+  const lo=Math.max(0,Math.min(first,10)),hi=Math.min(23,Math.max(last,22));
+  const hs=A.hours.slice(lo,hi+1);const max=Math.max(1,...hs.map(x=>x[1]));
+  const cols=h('div',{class:'cols'});
+  for(const[hh,n]of hs){const c=h('div',{class:'col'+(hh===A.peakHour[0]&&n?' peak':'')},h('div',{class:'b',style:`height:${100*n/max}%`}));
+    bindTip(c,()=>[h('b',{text:hh+'u – '+(hh+1)+'u'}),nf.format(n)+' weergaven ('+pct(n,A.total)+'%)']);cols.append(c)}
+  return h('section',{class:'card'},h('h2',{text:'🕰️ Per uur'}),h('p',{class:'hint',text:'Belgische tijd · wanneer kijken bezoekers naar het menu?'}),cols,
+    h('div',{class:'xlab'},hs.map(([hh])=>h('span',{text:hh%2===0?hh+'u':''}))));
+}
+// sequentiële blauwe schaal (donkere modus: laag = dicht bij oppervlak)
+const RAMP=['#1a3027','#0f4a96','#1757ac','#1b64be','#2370cd','#257de0','#338ced','#6aabf1','#9dc8f7'];
+const heatColor=t=>t<=0?RAMP[0]:RAMP[Math.min(RAMP.length-1,1+Math.floor(t*(RAMP.length-1.0001)))];
+function heatmap(A){
+  const max=Math.max(1,...A.heat.values());
+  const g=h('div',{class:'heat'});
+  g.append(h('span'));for(let i=0;i<24;i++)g.append(h('span',{class:'hl',text:i%3===0?String(i):''}));
+  for(const d of[1,2,3,4,5,6,0]){g.append(h('span',{class:'rl',text:WD[d]}));
+    for(let i=0;i<24;i++){const n=A.heat.get(d+'|'+i)||0;const c=h('div',{class:'c',style:'background:'+heatColor(n/max)});
+      bindTip(c,()=>[h('b',{text:WDL[d]+' '+i+'u'}),nf.format(n)+' weergaven']);g.append(c)}}
+  return h('section',{class:'card'},h('h2',{text:'🔥 Weekdag × uur'}),h('p',{class:'hint',text:'Hoe feller, hoe drukker. Ideaal voor personeelsplanning.'}),g,
+    h('div',{class:'scale'},'rustig',h('div',{class:'g',style:`background:linear-gradient(90deg,${RAMP.join(',')})`}),'druk'));
+}
+function donut(items,total){
+  const R=60,C=2*Math.PI*R,ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 170 170');svg.setAttribute('class','donut');
+  const bg=document.createElementNS(ns,'circle');Object.entries({cx:85,cy:85,r:R,fill:'none',stroke:'#1a3027','stroke-width':22}).forEach(([k,v])=>bg.setAttribute(k,v));svg.append(bg);
+  let off=0;const colors=['var(--series-1)','var(--series-2)','var(--series-3)','#4d6b5e'];
+  items.forEach(([k,n,lab],i)=>{const len=C*n/total;const c=document.createElementNS(ns,'circle');
+    Object.entries({cx:85,cy:85,r:R,fill:'none',stroke:colors[i],'stroke-width':22,'stroke-dasharray':Math.max(0,len-2)+' '+C,'stroke-dashoffset':-off,transform:'rotate(-90 85 85)'}).forEach(([a,v])=>c.setAttribute(a,v));
+    bindTip(c,()=>[h('b',{text:lab}),nf.format(n)+' ('+pct(n,total)+'%)']);svg.append(c);off+=len});
+  const t=document.createElementNS(ns,'text');t.setAttribute('x',85);t.setAttribute('y',82);t.setAttribute('text-anchor','middle');t.setAttribute('font-size','26');t.setAttribute('font-weight','700');t.textContent=pct(items.filter(x=>x[0]!=='nl').reduce((s,x)=>s+x[1],0),total)+'%';
+  const t2=document.createElementNS(ns,'text');t2.setAttribute('x',85);t2.setAttribute('y',102);t2.setAttribute('text-anchor','middle');t2.setAttribute('font-size','11');t2.setAttribute('style','fill:var(--text-secondary)');t2.textContent='vertaald';
+  svg.append(t,t2);return svg;
+}
+function menuLangCard(A){
+  const s=h('section',{class:'card'},h('h2',{text:'📖 Gekozen menutaal'}),h('p',{class:'hint',text:'Laatste keuze van de bezoeker; standaard Nederlands.'}));
+  if(!A.mTotal){s.append(h('div',{class:'empty',text:'Menutaal werd in deze periode nog niet gemeten.'}));return s}
+  // top 3 + overige (max. 3 categoriekleuren)
+  const top=A.menuLang.slice(0,3).map(([k,n])=>[k,n,langFlag(k)+' '+label(k,'lang')]);
+  const rest=A.menuLang.slice(3).reduce((s,x)=>s+x[1],0);if(rest)top.push(['other',rest,'Overige']);
+  const colors=['var(--series-1)','var(--series-2)','var(--series-3)','#4d6b5e'];
+  s.append(h('div',{class:'donutwrap'},donut(top,A.mTotal),h('div',{class:'rows',style:'flex:1;min-width:180px'},
+    top.map(([k,n,lab],i)=>h('div',{class:'row',style:'grid-template-columns:14px 1fr 80px'},h('i',{style:`width:12px;height:12px;border-radius:3px;background:${colors[i]}`}),h('span',{class:'nm',text:lab}),h('span',{class:'num'},nf.format(n),h('small',{text:pct(n,A.mTotal)+'%'})))))));
+  const hist=A.total-A.mTotal;if(hist>0)s.append(h('p',{class:'hint',style:'margin:12px 0 0',text:nf.format(hist)+' oudere weergaven zonder taalmeting zijn niet meegeteld.'}));
+  return s;
+}
+function gapCard(A){
+  const s=h('section',{class:'card'},h('h2',{text:'🔀 Vinden buitenlanders hun taal?'}),h('p',{class:'hint',text:'Per browsertaal: kozen ze het menu in hun eigen taal, bleven ze in het Nederlands, of kozen ze iets anders (bv. Engels)?'}));
+  const items=[...A.gap].filter(([b])=>b!=='nl').sort((a,b)=>b[1].n-a[1].n).slice(0,7);
+  if(!items.length){s.append(h('div',{class:'empty',text:'Nog geen gemeten buitenlandse bezoekers in deze periode.'}));return s}
+  const list=h('div',{class:'rows'});
+  for(const[b,g]of items){
+    const st=h('div',{class:'stack'},[['s1',g.own,'eigen taal'],['s2',g.nl,'bleef Nederlands'],['s3',g.other,'andere taal']].filter(x=>x[1]).map(([c,n])=>h('div',{class:c,style:`flex:${n}`})));
+    bindTip(st,()=>[h('b',{text:langFlag(b)+' '+label(b,'lang')+' ('+g.n+')'}),'Eigen taal: '+pct(g.own,g.n)+'%',h('br'),'Bleef Nederlands: '+pct(g.nl,g.n)+'%',h('br'),'Andere taal: '+pct(g.other,g.n)+'%']);
+    list.append(h('div',{class:'row'},h('span',{class:'nm',text:langFlag(b)+' '+label(b,'lang')}),st,h('span',{class:'num'},pct(g.own,g.n)+'%',h('small',{text:'eigen'}))));
+  }
+  s.append(list,h('div',{class:'legend'},h('span',{},h('i',{class:'s1'}),'eigen taal'),h('span',{},h('i',{class:'s2'}),'bleef Nederlands'),h('span',{},h('i',{class:'s3'}),'andere taal')));
+  return s;
+}
+function listCard(title,hint,items,fmt,total){
+  const s=h('section',{class:'card'},h('h2',{text:title}),h('p',{class:'hint',text:hint}));
+  const max=Math.max(1,...items.map(x=>x[1]));const list=h('div',{class:'rows'});
+  const draw=lim=>{list.replaceChildren(...items.slice(0,lim).map(([k,n])=>h('div',{class:'row'},h('span',{class:'nm',text:fmt(k),title:fmt(k)}),h('div',{class:'tr'},h('div',{class:'fill',style:`width:${100*n/max}%`})),h('span',{class:'num'},nf.format(n),h('small',{text:pct(n,total)+'%'})))))};
+  draw(8);s.append(list);
+  if(items.length>8){const b=h('button',{class:'more',text:`Toon alle ${items.length}`});b.onclick=()=>{draw(items.length);b.remove()};s.append(b)}
+  return s;
+}
+
+/* ---------- CSV ---------- */
+$('csv').onclick=()=>{
+  const blob=new Blob(['﻿dag;uur;browsertaal;browserregio;ip-land;weergaven;menutaal\n'+rows.map(r=>[r.day,r.hour,r.lang,r.region,r.country,r.n,r.menu_lang??'niet gemeten'].join(';')).join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`kerstkot-statistieken_${range.from}_${range.to}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+/* ---------- sneeuw (subtiel, respecteert reduced-motion) ---------- */
+(()=>{if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const c=$('snow'),x=c.getContext('2d');let W,H,f=[];
+  const rs=()=>{W=c.width=innerWidth;H=c.height=innerHeight;f=Array.from({length:Math.round(W/18)},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.8+.4,s:Math.random()*.5+.2,d:Math.random()*2*Math.PI}))};
+  rs();addEventListener('resize',rs);
+  (function tick(){x.clearRect(0,0,W,H);x.fillStyle='rgba(255,255,255,.8)';
+    for(const p of f){p.y+=p.s;p.d+=.01;p.x+=Math.sin(p.d)*.3;if(p.y>H){p.y=-4;p.x=Math.random()*W}x.beginPath();x.arc(p.x,p.y,p.r,0,7);x.fill()}
+    requestAnimationFrame(tick)})();
+})();
+</script>
+</body>
+</html>
